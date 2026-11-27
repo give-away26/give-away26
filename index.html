@@ -241,7 +241,6 @@
 <div class="bg-orb orb-1"></div>
 <div class="bg-orb orb-2"></div>
 
-<!-- TOAST CONTAINER -->
 <div id="toast-container"></div>
 
 <div id="loading">
@@ -520,11 +519,7 @@
     `;
     
     container.appendChild(toast);
-    
-    // Trigger animation
     setTimeout(() => toast.classList.add('show'), 10);
-    
-    // Remove after 4 seconds
     setTimeout(() => {
       toast.classList.remove('show');
       setTimeout(() => toast.remove(), 400);
@@ -617,7 +612,41 @@
     document.getElementById('infoPrizeDisplay').textContent = '₦' + currentPrize;
   }
 
+  // AUTO-CLEANUP FUNCTION (7 DAYS)
+  async function cleanupOldKeys() {
+    try {
+      const now = Date.now();
+      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      const q = query(collection(db, "giveaway_keys"));
+      const snapshot = await getDocs(q);
+      
+      const batch = writeBatch(db);
+      let deletedCount = 0;
+
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data();
+        const createdTime = data.createdAt || 0;
+        
+        // Delete if older than 7 days
+        if (now - createdTime > sevenDaysMs) {
+          batch.delete(docSnap.ref);
+          deletedCount++;
+        }
+      });
+
+      if (deletedCount > 0) {
+        await batch.commit();
+        showToast('Auto-Cleanup', `Removed ${deletedCount} keys older than 7 days.`, 'info');
+      }
+    } catch (e) {
+      console.error("Cleanup error:", e);
+    }
+  }
+
   async function loadAdminData() {
+    // Auto cleanup first
+    await cleanupOldKeys();
+
     // Load Prize
     try {
       const docSnap = await getDoc(doc(db, "settings", "giveaway"));
@@ -648,18 +677,29 @@
   }
 
   window.updatePrize = async function() {
-    let newPrize = document.getElementById('prizeAmountInput').value.trim();
-    if (!newPrize) {
+    let rawInput = document.getElementById('prizeAmountInput').value.trim();
+    if (!rawInput) {
       showToast('Error', 'Please enter a valid amount.', 'error');
       return;
     }
+
+    // Remove commas to get the raw number, then format it
+    let numericValue = rawInput.replace(/,/g, '');
+    if (isNaN(numericValue) || numericValue === "") {
+      showToast('Error', 'Please enter a valid number.', 'error');
+      return;
+    }
+
+    // Format with commas
+    let formattedPrize = Number(numericValue).toLocaleString('en-US');
     
     document.getElementById('loading').style.display = 'flex';
     try {
-      await setDoc(doc(db, "settings", "giveaway"), { prize: newPrize });
-      currentPrize = newPrize;
+      await setDoc(doc(db, "settings", "giveaway"), { prize: formattedPrize });
+      currentPrize = formattedPrize;
       updatePrizeUI();
-      showToast('Settings Saved', 'Prize updated to ₦' + newPrize, 'success');
+      document.getElementById('prizeAmountInput').value = formattedPrize;
+      showToast('Settings Saved', 'Prize updated to ₦' + formattedPrize, 'success');
     } catch (e) {
       console.error(e);
       showToast('Error', 'Failed to update prize.', 'error');
@@ -926,4 +966,4 @@
 
 </script>
 </body>
-  </html>
+                          </html>
